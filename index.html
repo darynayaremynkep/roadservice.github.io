@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>САД ERP — Аналітика та зведена</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f172a'/><text x='50%' y='54%' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-weight='bold' font-size='24' fill='%23eab308'>САД</text></svg>">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body data-page="dashboard">
+  <div class="app-layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand">
+        <div class="brand__badge">САД</div>
+        <div>
+          <div class="brand__title">Облавтодор ERP</div>
+          <div class="brand__subtitle">Складський облік ДБМ</div>
+        </div>
+      </div>
+
+      <nav class="sidebar__nav" aria-label="Головне меню">
+        <a href="index.html" class="nav-item active">
+          <span class="nav-item__icon">📊</span>
+          <span>Аналітика та зведена</span>
+        </a>
+        <a href="balances.html" class="nav-item">
+          <span class="nav-item__icon">📦</span>
+          <span>Складські залишки</span>
+        </a>
+        <a href="transactions.html" class="nav-item">
+          <span class="nav-item__icon">📋</span>
+          <span>Журнал руху (ТТН / Акти)</span>
+        </a>
+        <a href="contracts.html" class="nav-item">
+          <span class="nav-item__icon">📑</span>
+          <span>Договори та ліміти</span>
+        </a>
+        <a href="directories.html" class="nav-item">
+          <span class="nav-item__icon">🗂️</span>
+          <span>Довідники системи</span>
+        </a>
+      </nav>
+
+      <div class="sidebar__footer">
+        <div id="user-card" class="user-card hidden">
+          <div class="user-card__role">Авторизований комірник</div>
+          <div id="user-email" class="user-card__email"></div>
+          <button id="btn-logout" class="btn btn--danger btn--sm btn--full">Вийти з системи</button>
+        </div>
+        <button id="btn-open-login" class="btn btn--accent btn--full">🔐 Вхід для комірника</button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar" id="topbar">
+        <div class="topbar__left">
+          <button id="btn-toggle-sidebar" class="btn btn--ghost mobile-only" aria-label="Меню">☰</button>
+          <div>
+            <h1 class="page-title">Аналітика та зведена інформація</h1>
+            <p class="page-subtitle">Оперативний контроль запасів, поставок та витрат на ремонт доріг</p>
+          </div>
+        </div>
+
+        <div id="manager-actions" class="topbar__actions hidden">
+          <button id="btn-open-in" class="btn btn--success">+ Прихід (ТТН)</button>
+          <button id="btn-open-out" class="btn btn--warning">− Списати на дорогу</button>
+          <button id="btn-open-transfer" class="btn btn--primary">⇄ Переміщення</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div class="kpi-grid">
+          <article class="kpi-card">
+            <span class="kpi-card__label">Вартість запасів на складах</span>
+            <strong id="kpi-total-value" class="kpi-card__value">0 ₴</strong>
+            <span class="kpi-card__hint">За актуальними закупівельними цінами</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-card__label">Витрачено на ремонт доріг</span>
+            <strong id="kpi-repair-spent" class="kpi-card__value">0 ₴</strong>
+            <span id="kpi-repair-area" class="kpi-card__hint">Загальна площа: 0 м²</span>
+          </article>
+          <article class="kpi-card kpi-card--danger">
+            <span class="kpi-card__label">Позицій у дефіциті</span>
+            <strong id="kpi-low-stock" class="kpi-card__value">0</strong>
+            <span class="kpi-card__hint">Нижче критичної норми запасу</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-card__label">Проведено операцій</span>
+            <strong id="kpi-tx-count" class="kpi-card__value">0</strong>
+            <span class="kpi-card__hint">Прихід, списання та переміщення</span>
+          </article>
+        </div>
+
+        <div class="charts-grid">
+          <article class="card">
+            <div class="card__header">
+              <h2>Запаси матеріалів у розрізі складів (т / м³)</h2>
+            </div>
+            <div class="chart-container">
+              <canvas id="chart-warehouses"></canvas>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card__header">
+              <h2>Структура вартості запасів за категоріями</h2>
+            </div>
+            <div class="chart-container">
+              <canvas id="chart-categories"></canvas>
+            </div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card__header">
+            <h2>Витрати матеріалів по автомобільних дорогах області</h2>
+          </div>
+          <div class="table-wrapper">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Індекс</th>
+                  <th>Назва автомобільної дороги</th>
+                  <th>Категорія</th>
+                  <th>Відвантажено матеріалів</th>
+                  <th>Відремонтовано площі</th>
+                  <th>Освоєно бюджету</th>
+                </tr>
+              </thead>
+              <tbody id="roads-summary-tbody">
+                <tr><td colspan="6" class="empty-cell">Завантаження аналітики по дорогах...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </main>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНІ ВІКНА -->
+  <div id="modal-login" class="modal hidden">
+    <div class="modal__box">
+      <div class="modal__header">
+        <h2>Вхід у кабінет комірника</h2>
+        <button class="modal__close" data-close="modal-login">&times;</button>
+      </div>
+      <form id="form-login" class="form">
+        <label class="form__group">
+          <span>Email працівника</span>
+          <input type="email" id="login-email" class="input" required placeholder="komirnyk@avtodor.if.ua">
+        </label>
+        <label class="form__group">
+          <span>Пароль</span>
+          <input type="password" id="login-password" class="input" required placeholder="••••••••">
+        </label>
+        <p id="login-error" class="form__error hidden"></p>
+        <button type="submit" class="btn btn--primary btn--full">Увійти</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-in" class="modal hidden">
+    <div class="modal__box modal__box--lg">
+      <div class="modal__header">
+        <h2>Оформити надходження матеріалу (ТТН)</h2>
+        <button class="modal__close" data-close="modal-in">&times;</button>
+      </div>
+      <form id="form-in" class="form">
+        <div class="form__row">
+          <label class="form__group">
+            <span>Склад отримання</span>
+            <select id="in-warehouse" class="select" required></select>
+          </label>
+          <label class="form__group">
+            <span>Матеріал</span>
+            <select id="in-material" class="select" required></select>
+          </label>
+        </div>
+        <div class="form__row">
+          <label class="form__group">
+            <span>Постачальник</span>
+            <select id="in-supplier" class="select" required></select>
+          </label>
+          <label class="form__group">
+            <span>Договір закупівлі (необов'язково)</span>
+            <select id="in-contract" class="select"></select>
+          </label>
+        </div>
+        <div class="form__row">
+          <label class="form__group">
+            <span>Кількість</span>
+            <input type="number" id="in-quantity" class="input" step="0.01" min="0.01" required placeholder="120">
+          </label>
+          <label class="form__group">
+            <span>Ціна за одиницю (грн)</span>
+            <input type="number" id="in-price" class="input" step="0.01" min="0" required placeholder="850">
+          </label>
+        </div>
+        <div class="form__row">
+          <label class="form__group">
+            <span>Номер ТТН</span>
+            <input type="text" id="in-doc" class="input" required placeholder="ТТН-00155">
+          </label>
+          <label class="form__group">
+            <span>Примітка</span>
+            <input type="text" id="in-notes" class="input" placeholder="Партія №4, сертифікат якості">
+          </label>
+        </div>
+        <button type="submit" class="btn btn--success btn--full">Провести прихід за ТТН</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-out" class="modal hidden">
+    <div class="modal__box modal__box--lg">
+      <div class="modal__header">
+        <h2>Списання матеріалу на ремонт дороги</h2>
+        <button class="modal__close" data-close="modal-out">&times;</button>
+      </div>
+      <form id="form-out" class="form">
+        <div class="form__row">
+          <label class="form__group">
+            <span>Склад відвантаження</span>
+            <select id="out-warehouse" class="select" required></select>
+          </label>
+          <label class="form__group">
+            <span>Матеріал</span>
+            <select id="out-material" class="select" required></select>
+          </label>
+        </div>
+        <div class="form__row">
+          <label class="form__group">
+            <span>Автомобільна дорога</span>
+            <select id="out-road" class="select" required></select>
+          </label>
+          <label class="form__group">
+            <span>Кілометрова прив'язка</span>
+            <input type="text" id="out-km" class="input" required placeholder="км 118+400">
+          </label>
+        </div>
+        <div class="form__row">
+          <label class="form__group">
+            <span>Кількість до списання</span>
+            <input type="number" id="out-quantity" class="input" step="0.01" min="0.01" required placeholder="35">
+          </label>
+          <label class="form__group">
+            <span>Площа ремонту (м²)</span>
+            <input type="number" id="out-area" class="input" step="1" min="0" placeholder="280">
+          </label>
+        </div>
+        <div class="form__row">
+          <label class="form__group">
+            <span>Номер акту списання</span>
+            <input type="text" id="out-doc" class="input" required placeholder="АКТ-092">
+          </label>
+          <label class="form__group">
+            <span>Вид робіт / Примітка</span>
+            <input type="text" id="out-notes" class="input" placeholder="Ямковий ремонт гарячим а/б">
+          </label>
+        </div>
+        <button type="submit" class="btn btn--warning btn--full">Підтвердити списання</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="modal-transfer" class="modal hidden">
+    <div class="modal__box">
+      <div class="modal__header">
+        <h2>Внутрішнє переміщення між складами</h2>
+        <button class="modal__close" data-close="modal-transfer">&times;</button>
+      </div>
+      <form id="form-transfer" class="form">
+        <label class="form__group">
+          <span>Зі складу (відправник)</span>
+          <select id="tr-from-warehouse" class="select" required></select>
+        </label>
+        <label class="form__group">
+          <span>На склад (отримувач)</span>
+          <select id="tr-to-warehouse" class="select" required></select>
+        </label>
+        <label class="form__group">
+          <span>Матеріал</span>
+          <select id="tr-material" class="select" required></select>
+        </label>
+        <div class="form__row">
+          <label class="form__group">
+            <span>Кількість</span>
+            <input type="number" id="tr-quantity" class="input" step="0.01" min="0.01" required placeholder="50">
+          </label>
+          <label class="form__group">
+            <span>Номер накладної</span>
+            <input type="text" id="tr-doc" class="input" required placeholder="ПЕР-014">
+          </label>
+        </div>
+        <label class="form__group">
+          <span>Підстава переміщення</span>
+          <input type="text" id="tr-notes" class="input" placeholder="Поповнення резерву філії">
+        </label>
+        <button type="submit" class="btn btn--primary btn--full">Виконати переміщення</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
